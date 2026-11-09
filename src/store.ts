@@ -99,6 +99,25 @@ export function recordOutcome(entry: Entry, accepted: number, rejected: number):
 	writeState(file, history);
 }
 
+// How the last review of a file ended, if it has ended (history.json).
+export function readOutcome(root: string, key: string): { accepted: number; rejected: number } | undefined {
+	return readState<Outcome>(historyPath(root))[key];
+}
+
+// The files Claude's last finished reply changed in this project, written by the hook's Stop event.
+export interface LastReply {
+	sessionId: string;
+	time: number;
+	files: string[];
+}
+
+export function readLastReply(root: string): LastReply | undefined {
+	const record = readState<unknown>(path.join(stateDir(root), 'last-reply.json')) as Partial<LastReply>;
+	return typeof record.time === 'number' && Array.isArray(record.files)
+		? { sessionId: String(record.sessionId ?? ''), time: record.time, files: record.files.filter(f => typeof f === 'string') }
+		: undefined;
+}
+
 export function readEntries(root: string): Entry[] {
 	const manifest = readManifest(root);
 	return Object.entries(manifest).map(([key, record]) => ({
@@ -177,10 +196,10 @@ function writeJson(file: string, value: unknown): void {
 }
 
 // Settings the hook reads outside VS Code (~/.claude/inline-diff/settings.json).
-export function writeHookSettings(settings: { explainEdits: boolean }): void {
+export function writeHookSettings(settings: { explainEdits: boolean; workInChunks: boolean }): void {
 	const file = path.join(claudeDir(), 'inline-diff', 'settings.json');
 	const current = readJson(file);
-	if (current.explainEdits !== settings.explainEdits) {
+	if (Object.entries(settings).some(([key, value]) => current[key] !== value)) {
 		writeJson(file, { ...current, ...settings });
 	}
 }

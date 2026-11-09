@@ -24,18 +24,20 @@ The extension works with every Claude Code session on your machine: the VS Code 
   ✎ lib/cart.dart: I'm storing the last request actually sent (as JSON) instead of just the cart ID,
     so a changed attribution triggers a new send.
   ```
-- **End-of-reply checklist.** When Claude finishes a reply, the chat lists every file it edited in that conversation, so nothing slips through:
+- **Claude Changes panel.** A Cursor-style panel in the right-hand sidebar shows the files Claude's last reply changed as boxes with `+added −removed` counts. Click one to open it in the red/green view; ✕ / ✓ undo or keep it; **Undo All**, **Keep All** and **Review** act on the whole reply. Files from earlier replies that still wait for review are listed underneath. The panel shows itself when a reply changes files.
+- **End-of-reply list.** When Claude finishes a reply, the chat also lists the files that reply changed:
   ```
-  Claude Inline Diff: 3 files edited in this chat
-  ⏳ lib/home_screen.dart (waiting for review)
-  ❌ lib/api_client.dart (rejected)
-  ✅ lib/main_screen.dart (accepted)
-  1 file still to review in VS Code.
+  Claude Inline Diff: this reply changed 2 files
+  ⏳ lib/home_screen.dart  +12 −3
+  ⏳ lib/api_client.dart  +40, new file
+  Also still waiting from earlier in this chat: 1 file.
+  Review them in the Claude Changes panel in VS Code.
   ```
-  A file whose changes you partly kept and partly undid shows as `✅❌ partly accepted`.
+  (Claude Code shows hook messages as plain text, so the clickable version is the panel.)
+- **Work in chunks.** For big changes, Claude proposes splitting the work into small chunks, stops after each one so you can review it, and reminds you how each new chunk builds on the earlier ones.
 - **Nothing slips through.** Several safety nets make sure no change is left unreviewed:
   - a ✦ badge and an orange color on pending files in the Explorer, their folders and their tabs;
-  - an orange "N files to review" counter in the status bar, and a **Claude Changes** list in the Explorer;
+  - an orange "N files to review" counter in the status bar, and a **Claude Review Queue** list in the Explorer;
   - a reminder when VS Code opens with reviews left over from last time;
   - a **commit guard**: `git commit` stops while a file you're committing still has unreviewed Claude changes.
     ```
@@ -69,13 +71,14 @@ flowchart LR
    - **Accepting** a hunk folds it into the snapshot, so that hunk becomes the new baseline.
    - **Rejecting** a hunk writes the original lines back into the file.
    - When the snapshot and the file match again, the file leaves the review queue.
-4. **Explain.** When a chat starts in a set-up project, the hook (`SessionStart`) asks Claude to explain each change right before making it. Before every edit, the hook reads the chat transcript:
+4. **Explain.** When a chat starts in a set-up project, the hook (`SessionStart`) asks Claude to explain each change right before making it, and to split big changes into chunks. Before every edit, the hook reads the chat transcript:
    - If Claude explained in its reply, the edit goes ahead.
    - If Claude explained only in its thinking, which the chat hides, the hook shows that explanation in the chat as a note.
    - If there's no explanation, the edit is sent back to Claude to explain first. This happens at most twice in a row, so Claude never gets stuck.
 5. **Summarize.** The same hook also runs on Claude Code's `Stop` event, when Claude finishes a reply.
-   - It reads which files this chat edited, plus each file's review outcome, and returns the list as a message. Claude Code shows that message at the end of the reply.
-   - It stays quiet after replies that edited nothing and left nothing to review.
+   - It lists the files that reply changed, with their counts or review outcome, and returns the list as a message. Claude Code shows that message at the end of the reply.
+   - It records the same files in `last-reply.json`, which the Claude Changes panel reads.
+   - It stays quiet after replies that changed no files.
 
 The two sides share no process. They talk only through files in `<project>/.claude/inline-diff/`, which is git-ignored automatically. That is why edits from any Claude Code client show up in VS Code.
 
@@ -128,6 +131,8 @@ Shortcuts are active only while the focused file has pending changes.
 | -------------------------------- | ------- | ------------------------------------------------------------- |
 | `claudeInlineDiff.autoOpenFiles` | `true`  | Open each file in an editor tab as soon as Claude edits it.   |
 | `claudeInlineDiff.openIn`        | `diff`  | `diff`: the red/green inline diff view. `editor`: the normal editor with green highlights and red hover hints. |
+| `claudeInlineDiff.revealChangesPanel` | `true` | Show the Claude Changes panel when a reply has changed files, without taking the keyboard focus. |
+| `claudeInlineDiff.workInChunks` | `true` | Ask Claude to split big changes into chunks you review one at a time. Applies to chats started afterwards. |
 | `claudeInlineDiff.explainEditsInChat` | `true` | Ask Claude to explain each change, what and why, in the chat right before making it. Applies to chats started afterwards. |
 | `claudeInlineDiff.blockCommitsWithPendingChanges` | `true` | Stop `git commit` while a staged file has unreviewed Claude changes. Turning it off removes the extension's lines from `.git/hooks/pre-commit`. |
 
@@ -151,6 +156,7 @@ hooks/snapshot.js      Claude Code hook: asks Claude to explain its changes (Ses
                        and lists edited files with their status when a reply ends (Stop);
                        with --pending, the git pre-commit check
 src/extension.ts       VS Code integration: decorations, CodeLens, tree view, commands
+src/panel.ts           The Claude Changes panel (a webview view)
 src/hunks.ts           Pure diff/hunk logic: compute, accept, reject
 src/store.ts           On-disk state, hook and commit-guard installation, migrations
 src/test/              Unit tests (hunks) and integration tests run inside VS Code

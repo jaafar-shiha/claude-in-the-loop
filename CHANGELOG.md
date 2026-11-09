@@ -3,6 +3,16 @@
 All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project follows [Semantic Versioning](https://semver.org/).
 
+## [0.10.0] - 2026-11-09
+
+### Added
+- **Claude Changes panel**, in the right-hand sidebar: Cursor-style boxes for the files Claude's last reply changed, with `+added −removed` counts. Click a file to open it in the red/green view; ✕ / ✓ undo or keep a file; **Undo All**, **Keep All** and **Review** act on the whole reply. Files from earlier replies that still wait for review are listed below. The panel shows itself when a reply changes files, without taking the keyboard focus (setting `claudeInlineDiff.revealChangesPanel`).
+- **Work in chunks.** In projects set up for review, Claude is asked to split big changes into small chunks: it proposes the chunks first, stops after each one so you can accept or reject it, and links each new chunk to the earlier ones. Turn it off with `claudeInlineDiff.workInChunks`.
+
+### Changed
+- The end-of-reply list in the chat shows only the files that reply changed, with their counts, plus one line for files from earlier still waiting. Replies that changed nothing show no list.
+- The Explorer list is now called **Claude Review Queue**, to tell it apart from the new panel.
+
 ## [0.9.0] - 2026-11-09
 
 ### Added
@@ -78,6 +88,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 - First version: a `PreToolUse` hook snapshots files before Claude edits them, and the extension shows added and removed lines with per-change Accept/Reject.
 
+[0.10.0]: https://github.com/jaafar-shiha/claude-inline-diff/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/jaafar-shiha/claude-inline-diff/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/jaafar-shiha/claude-inline-diff/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/jaafar-shiha/claude-inline-diff/compare/v0.6.0...v0.7.0

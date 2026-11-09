@@ -1,7 +1,9 @@
 import * as fs from 'fs';
+import * as path from 'path';
 import * as vscode from 'vscode';
+import { ChangesPanel, type PanelActions, type PanelFile, type PanelModel } from './panel';
 import { acceptHunk, computeDiff, rejectHunk, type FileDiff, type Hunk } from './hunks';
-import { copyHookScript, isProjectSetUp, readBase, readEntries, recordOutcome, removeEntry, setUpProject, syncCommitGuard, writeBase, writeHookSettings, type Entry } from './store';
+import { copyHookScript, isProjectSetUp, readBase, readEntries, readLastReply, readOutcome, recordOutcome, removeEntry, setUpProject, syncCommitGuard, writeBase, writeHookSettings, type Entry } from './store';
 
 const BASE_SCHEME = 'claude-inline-diff-base';
 const DONT_ASK_KEY = 'claudeInlineDiff.dontAskSetup';
@@ -77,6 +79,9 @@ class Controller implements vscode.CodeLensProvider, vscode.TreeDataProvider<Ent
 	private loadedOnce = false;
 	private closingDiffs = false;
 	private showingDiffs = false;
+	// When the newest "last reply" record was written; undefined until the first refresh.
+	private lastReplyTime: number | undefined;
+	panel: ChangesPanel | undefined;
 	private manifestWatchers: vscode.Disposable[] = [];
 	private fileWatchers = new Map<string, vscode.Disposable>();
 	private refreshTimer: NodeJS.Timeout | undefined;
@@ -97,6 +102,83 @@ class Controller implements vscode.CodeLensProvider, vscode.TreeDataProvider<Ent
 		this.statusBar.backgroundColor = new vscode.ThemeColor('statusBarItem.warningBackground');
 		this.statusBar.color = new vscode.ThemeColor('statusBarItem.warningForeground');
 	}
+
+	// ---- Claude Changes panel ----
+
+	private panelFile(root: string, key: string, absPath: string): PanelFile | undefined {
+		const review = this.review(absPath);
+		if (review && review.diff.hunks.length > 0) {
+			const added = review.diff.hunks.reduce((n, h) => n + h.addedLines, 0);
+			const removed = review.diff.hunks.reduce((n, h) => n + h.removedLines, 0);
+			return { absPath, key, added, removed, isNew: !review.entry.existed, state: 'pending' };
+		}
+		const outcome = readOutcome(root, key);
+		if (!outcome) {
+			return undefined; // Claude's edits cancelled out, or the file is gone
+		}
+		const state = outcome.rejected === 0 ? 'kept' : outcome.accepted === 0 ? 'undone' : 'partly';
+		return { absPath, key, added: 0, removed: 0, isNew: false, state };
+	}
+
+	panelModel(): { model: PanelModel; time: number } {
+		const records = this.roots().flatMap(root => {
+			const record = readLastReply(root);
+			return record ? [{ root, record }] : [];
+		});
+		const time = Math.max(0, ...records.map(r => r.record.time));
+		const reply: PanelFile[] = [];
+		for (const { root, record } of records.filter(r => r.record.time === time)) {
+			for (const key of record.files) {
+				const file = this.panelFile(root, key, path.join(root, ...key.split('/')));
+				if (file) {
+					reply.push(file);
+				}
+			}
+		}
+		const inReply = new Set(reply.map(f => f.absPath));
+		const earlier = this.pendingFiles().filter(p => !inReply.has(p)).flatMap(p => {
+			const entry = this.entries.get(p)!;
+			const file = this.panelFile(entry.root, entry.key, p);
+			return file ? [file] : [];
+		});
+		return { model: { reply, earlier }, time };
+	}
+
+	private updatePanel(): void {
+		const { model, time } = this.panelModel();
+		this.panel?.update(model);
+		const isNewReply = this.lastReplyTime !== undefined && time > this.lastReplyTime;
+		this.lastReplyTime = Math.max(this.lastReplyTime ?? 0, time);
+		const reveal = vscode.workspace.getConfiguration('claudeInlineDiff').get<boolean>('revealChangesPanel', true);
+		if (isNewReply && reveal && model.reply.some(f => f.state === 'pending')) {
+			this.panel?.reveal().catch(() => undefined);
+		}
+	}
+
+	readonly panelActions: PanelActions = {
+		open: absPath => this.openFile(vscode.Uri.file(absPath)),
+		keep: absPath => this.acceptFile(vscode.Uri.file(absPath)),
+		// Undoing a file Claude edited restores it at once; deleting one Claude created asks first.
+		undo: absPath => this.rejectFile(vscode.Uri.file(absPath), !this.entries.get(absPath)?.existed),
+		keepAll: async absPaths => {
+			absPaths.map(p => this.entries.get(p)).forEach(e => e && this.finishAccepted(e));
+			this.refresh();
+		},
+		undoAll: async absPaths => {
+			const answer = await vscode.window.showWarningMessage(
+				`Undo Claude's changes in ${plural(absPaths.length, 'file')}?`, { modal: true }, 'Undo All');
+			if (answer === 'Undo All') {
+				for (const p of absPaths) {
+					await this.rejectFile(vscode.Uri.file(p), false);
+				}
+			}
+		},
+		review: async absPaths => {
+			if (absPaths.length > 0) {
+				await this.openFile(vscode.Uri.file(absPaths[0]));
+			}
+		},
+	};
 
 	// Files with Claude changes still to review.
 	pendingFiles(): string[] {
@@ -132,8 +214,10 @@ class Controller implements vscode.CodeLensProvider, vscode.TreeDataProvider<Ent
 	// Passes the settings the Claude Code hook needs to it.
 	syncHookSettings(): void {
 		try {
+			const config = vscode.workspace.getConfiguration('claudeInlineDiff');
 			writeHookSettings({
-				explainEdits: vscode.workspace.getConfiguration('claudeInlineDiff').get<boolean>('explainEditsInChat', true),
+				explainEdits: config.get<boolean>('explainEditsInChat', true),
+				workInChunks: config.get<boolean>('workInChunks', true),
 			});
 		} catch {
 			// The hook falls back to its defaults.
@@ -181,7 +265,10 @@ class Controller implements vscode.CodeLensProvider, vscode.TreeDataProvider<Ent
 
 	watchRoots(): void {
 		this.manifestWatchers.forEach(w => w.dispose());
-		this.manifestWatchers = this.roots().map(root => this.watch(new vscode.RelativePattern(root, '.claude/inline-diff/manifest.json')));
+		this.manifestWatchers = this.roots().flatMap(root => [
+			this.watch(new vscode.RelativePattern(root, '.claude/inline-diff/manifest.json')),
+			this.watch(new vscode.RelativePattern(root, '.claude/inline-diff/last-reply.json')),
+		]);
 	}
 
 	// Files that aren't open in an editor change on disk without document events, so watch each one.
@@ -233,6 +320,7 @@ class Controller implements vscode.CodeLensProvider, vscode.TreeDataProvider<Ent
 		this.codeLensEmitter.fire();
 		this.treeEmitter.fire();
 		this.decorationEmitter.fire(undefined);
+		this.updatePanel();
 		for (const absPath of this.entries.keys()) {
 			this.baseEmitter.fire(this.baseUri(absPath));
 		}
@@ -774,8 +862,12 @@ export function activate(context: vscode.ExtensionContext) {
 	command('setUpHook', () => controller.setUpHook());
 	command('refresh', () => controller.refresh());
 
+	const panel = new ChangesPanel(controller.panelActions);
+	controller.panel = panel;
+
 	context.subscriptions.push(
 		controller,
+		vscode.window.registerWebviewViewProvider(ChangesPanel.viewId, panel),
 		vscode.languages.registerCodeLensProvider({ scheme: 'file' }, controller),
 		vscode.window.registerTreeDataProvider('claudeInlineDiff.changes', controller),
 		vscode.workspace.registerTextDocumentContentProvider(BASE_SCHEME, controller),
@@ -784,7 +876,7 @@ export function activate(context: vscode.ExtensionContext) {
 			if (e.affectsConfiguration('claudeInlineDiff.blockCommitsWithPendingChanges')) {
 				controller.syncCommitGuards();
 			}
-			if (e.affectsConfiguration('claudeInlineDiff.explainEditsInChat')) {
+			if (e.affectsConfiguration('claudeInlineDiff.explainEditsInChat') || e.affectsConfiguration('claudeInlineDiff.workInChunks')) {
 				controller.syncHookSettings();
 			}
 		}),
@@ -810,7 +902,12 @@ export function activate(context: vscode.ExtensionContext) {
 	controller.remindPending();
 
 	// For the integration tests.
-	return { pendingFiles: () => controller.pendingFiles(), fileDecoration: (uri: vscode.Uri) => controller.provideFileDecoration(uri) };
+	return {
+		pendingFiles: () => controller.pendingFiles(),
+		fileDecoration: (uri: vscode.Uri) => controller.provideFileDecoration(uri),
+		panelModel: () => controller.panelModel().model,
+		panelActions: controller.panelActions,
+	};
 }
 
 export function deactivate() {}

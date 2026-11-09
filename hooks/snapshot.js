@@ -8,7 +8,8 @@
 //                                      with their review status (accepted, rejected, still pending).
 //   SessionStart                       in a project set up for review, asks Claude to explain each
 //                                      change (what and why) right before making it, so the chat
-//                                      reads as an ordered story of the edits.
+//                                      reads as an ordered story of the edits, and to split big
+//                                      changes into chunks the user reviews one at a time.
 //
 // Run as `node snapshot.js --pending <project>` (from the git pre-commit hook the extension installs),
 // it stops a commit that includes files with Claude changes nobody has reviewed yet.
@@ -246,11 +247,64 @@ function snapshot(file, sessionId) {
 		const sessionFile = sessionPath(sessionId);
 		const session = readJson(sessionFile);
 		session.files = { ...session.files, [file]: Date.now() };
+		// The files the current reply has changed, until its Stop reads them.
+		session.replyFiles = [...new Set([...(session.replyFiles ?? []), file])];
 		writeJson(sessionFile, session);
 	}
 }
 
 // ---- Stop ----
+
+function lines(text) {
+	if (!text) {
+		return [];
+	}
+	const all = text.split('\n');
+	return all[all.length - 1] === '' ? all.slice(0, -1) : all;
+}
+
+// How many lines were added and removed between two versions (a minimal line diff).
+function countChanges(before, after) {
+	const a = lines(before);
+	const b = lines(after);
+	let start = 0;
+	while (start < a.length && start < b.length && a[start] === b[start]) {
+		start++;
+	}
+	let endA = a.length;
+	let endB = b.length;
+	while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) {
+		endA--;
+		endB--;
+	}
+	const midA = a.slice(start, endA);
+	const midB = b.slice(start, endB);
+	let common;
+	if (midA.length * midB.length <= 4_000_000) {
+		// Longest common subsequence, one row at a time.
+		let row = new Array(midB.length + 1).fill(0);
+		for (const lineA of midA) {
+			const next = new Array(midB.length + 1).fill(0);
+			for (let j = 1; j <= midB.length; j++) {
+				next[j] = lineA === midB[j - 1] ? row[j - 1] + 1 : Math.max(row[j], next[j - 1]);
+			}
+			row = next;
+		}
+		common = row[midB.length];
+	} else {
+		// Huge change: count lines present on both sides instead.
+		const left = new Map();
+		midA.forEach(l => left.set(l, (left.get(l) ?? 0) + 1));
+		common = 0;
+		for (const l of midB) {
+			if (left.get(l) > 0) {
+				left.set(l, left.get(l) - 1);
+				common++;
+			}
+		}
+	}
+	return { added: midB.length - common, removed: midA.length - common };
+}
 
 // The review status of a file this chat edited, or undefined when there's nothing to report.
 function status(file) {
@@ -262,10 +316,13 @@ function status(file) {
 	if (record) {
 		const snapshotFile = path.join(at.stateDir, 'snapshots', at.relative);
 		const before = record.existed ? readText(`${snapshotFile}.snapshot`) ?? readText(snapshotFile) : undefined;
-		if (before !== undefined && before === readText(file)) {
+		const after = readText(file);
+		if (before !== undefined && before === after) {
 			return undefined; // Claude's edits cancel out
 		}
-		return { key: at.key, icon: '⏳', text: 'waiting for review' };
+		const { added, removed } = countChanges(before ?? '', after ?? '');
+		const counts = [added > 0 || removed === 0 ? `+${added}` : '', removed > 0 ? `−${removed}` : ''].filter(Boolean).join(' ');
+		return { key: at.key, icon: '⏳', text: record.existed ? counts : `${counts}, new file`, pending: true, stateDir: at.stateDir };
 	}
 	const outcome = readJson(at.historyPath)[at.key];
 	if (!outcome) {
@@ -273,40 +330,56 @@ function status(file) {
 	}
 	const { accepted = 0, rejected = 0 } = outcome;
 	if (rejected === 0) {
-		return { key: at.key, icon: '✅', text: 'accepted' };
+		return { key: at.key, icon: '✅', text: 'accepted', stateDir: at.stateDir };
 	}
 	if (accepted === 0) {
-		return { key: at.key, icon: '❌', text: 'rejected' };
+		return { key: at.key, icon: '❌', text: 'rejected', stateDir: at.stateDir };
 	}
-	return { key: at.key, icon: '✅❌', text: `partly accepted: ${accepted} kept, ${rejected} undone` };
+	return { key: at.key, icon: '✅❌', text: `partly accepted: ${accepted} kept, ${rejected} undone`, stateDir: at.stateDir };
 }
 
 function plural(n, word) {
 	return `${n} ${word}${n === 1 ? '' : 's'}`;
 }
 
+// Lists the files changed in the reply that just ended (and records them for the VS Code panel),
+// plus how many files from earlier in the chat still wait for review.
 function summary(sessionId) {
 	const sessionFile = sessionPath(sessionId);
 	const session = readJson(sessionFile);
-	const edits = Object.entries(session.files ?? {});
-	const rows = edits.map(([file]) => status(file)).filter(Boolean);
-	const pending = rows.filter(r => r.icon === '⏳').length;
-	const editedSinceLast = edits.some(([, time]) => time > (session.lastSummary ?? 0));
-	// Stay quiet after replies that edited nothing and left nothing to review.
-	if (rows.length === 0 || (pending === 0 && !editedSinceLast)) {
-		return undefined;
-	}
-	session.lastSummary = Date.now();
+	const now = Date.now();
+	const replyFiles = new Set(session.replyFiles ?? []);
+	session.replyFiles = [];
+	session.lastSummary = now;
 	writeJson(sessionFile, session);
+
+	const rows = [...replyFiles].map(file => status(file)).filter(Boolean);
+	if (rows.length === 0) {
+		return undefined; // this reply changed no files
+	}
+	const earlier = Object.keys(session.files ?? {}).filter(file => !replyFiles.has(file))
+		.map(file => status(file)).filter(r => r && r.pending).length;
+
+	// For the Claude Changes panel in VS Code: which files the last reply changed, per project.
+	const byProject = new Map();
+	for (const row of rows) {
+		byProject.set(row.stateDir, [...(byProject.get(row.stateDir) ?? []), row.key]);
+	}
+	for (const [stateDir, files] of byProject) {
+		writeJson(path.join(stateDir, 'last-reply.json'), { sessionId, time: now, files });
+	}
 
 	const order = { '⏳': 0, '✅❌': 1, '❌': 2, '✅': 3 };
 	rows.sort((a, b) => order[a.icon] - order[b.icon] || a.key.localeCompare(b.key));
-	const lines = [`Claude Inline Diff: ${plural(rows.length, 'file')} edited in this chat`];
-	lines.push(...rows.map(r => `${r.icon} ${r.key} (${r.text})`));
-	if (pending > 0) {
-		lines.push(`${plural(pending, 'file')} still to review in VS Code.`);
+	const out = [`Claude Inline Diff: this reply changed ${plural(rows.length, 'file')}`];
+	out.push(...rows.map(r => r.pending ? `⏳ ${r.key}  ${r.text}` : `${r.icon} ${r.key} (${r.text})`));
+	if (earlier > 0) {
+		out.push(`Also still waiting from earlier in this chat: ${plural(earlier, 'file')}.`);
 	}
-	return lines.join('\n');
+	if (rows.some(r => r.pending) || earlier > 0) {
+		out.push('Review them in the Claude Changes panel in VS Code.');
+	}
+	return out.join('\n');
 }
 
 function forgetOldSessions() {
@@ -338,16 +411,35 @@ const EXPLAIN_EDITS = `Claude Inline Diff is on in this project: the user review
 - Keep it brief and plain. Edits made together in one step can share one explanation. Put these explanations in the chat, not in code comments.
 An edit with no explanation before it is sent back to you to explain first.`;
 
-// The user's choice from the VS Code setting claudeInlineDiff.explainEditsInChat, written by the extension.
+const WORK_IN_CHUNKS = `Claude Inline Diff: the user accepts or rejects every change you make, so they need to follow along. When an agreed plan or request needs a lot of changes (a feature across several files, new interfaces or classes, a large new or rewritten file):
+1. Before editing anything, suggest splitting the work into chunks: list them in order, one line each, saying what each adds and how it builds on the earlier ones. Wait for the user's OK on the split; if they'd rather do it all at once, do that.
+2. Keep each chunk small and focused: related changes together, one layer or one idea, e.g. "the data model and API call", then "the logic that uses it", then "the UI that shows it".
+3. Implement only the current chunk. Then stop: say what changed, where and why, and ask the user to review it and accept or reject the changes in VS Code before going on.
+4. Start the next chunk only once the user confirms. Open it by reminding them what the earlier chunks added (name the functions, classes or files you'll now use) and how this chunk connects to them, e.g. "In chunk 1 we added \`CheckoutAdsRequest.fromAttribution\`; now we call it from the cart provider."
+5. After the last chunk, briefly explain how the pieces work together.
+Small changes (a fix, a few lines, one focused edit) don't need chunks.`;
+
+// The user's choices from the VS Code settings, written by the extension.
+function hookSettings() {
+	return readJson(path.join(claudeDir(), 'inline-diff', 'settings.json'));
+}
+
 function explainEditsEnabled() {
-	return readJson(path.join(claudeDir(), 'inline-diff', 'settings.json')).explainEdits !== false;
+	return hookSettings().explainEdits !== false;
 }
 
 function sessionStart(cwd) {
-	if (!cwd || !findProjectRoot(path.join(cwd, '_')) || !explainEditsEnabled()) {
+	if (!cwd || !findProjectRoot(path.join(cwd, '_'))) {
 		return undefined;
 	}
-	return { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: EXPLAIN_EDITS } };
+	const settings = hookSettings();
+	const context = [
+		settings.explainEdits !== false ? EXPLAIN_EDITS : undefined,
+		settings.workInChunks !== false ? WORK_IN_CHUNKS : undefined,
+	].filter(Boolean);
+	return context.length > 0
+		? { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: context.join('\n\n') } }
+		: undefined;
 }
 
 // ---- git pre-commit ----

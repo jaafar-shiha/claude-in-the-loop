@@ -124,7 +124,7 @@ suite('editor integration', () => {
 		assert.deepStrictEqual(lenses.map(l => l.range.start.line), [1, 1]);
 	});
 
-	test('at the end of a reply, the chat lists its edited files as pending, then accepted or rejected', async () => {
+	test('at the end of a reply, the chat lists only the files that reply changed, with their counts', async () => {
 		const chat = 'chat-summary';
 		const kept = path.join(root, 'lib', 'kept.dart');
 		const undone = path.join(root, 'lib', 'undone.dart');
@@ -134,25 +134,27 @@ suite('editor integration', () => {
 		claudeEdits(undone, 'TWO\n', chat);
 
 		assert.strictEqual(claudeStops(chat), [
-			'Claude Inline Diff: 2 files edited in this chat',
-			'⏳ lib/kept.dart (waiting for review)',
-			'⏳ lib/undone.dart (waiting for review)',
-			'2 files still to review in VS Code.',
+			'Claude Inline Diff: this reply changed 2 files',
+			'⏳ lib/kept.dart  +1',
+			'⏳ lib/undone.dart  +1 −1',
+			'Review them in the Claude Changes panel in VS Code.',
 		].join('\n'));
 
 		await run(accept((await openWithChanges(kept)).lenses));
-		await run(reject((await openWithChanges(undone)).lenses));
 
 		// The user's next message: Claude replies without editing anything.
-		assert.strictEqual(claudeStops(chat), undefined, 'nothing new and nothing pending: stay quiet');
-		claudeEdits(path.join(root, 'lib', 'third.dart'), 'x\n', chat);
+		assert.strictEqual(claudeStops(chat), undefined, 'a reply that changed nothing lists nothing');
+
+		const third = path.join(root, 'lib', 'third.dart');
+		claudeEdits(third, 'x\n', chat);
 		assert.strictEqual(claudeStops(chat), [
-			'Claude Inline Diff: 3 files edited in this chat',
-			'⏳ lib/third.dart (waiting for review)',
-			'❌ lib/undone.dart (rejected)',
-			'✅ lib/kept.dart (accepted)',
-			'1 file still to review in VS Code.',
+			'Claude Inline Diff: this reply changed 1 file',
+			'⏳ lib/third.dart  +1, new file',
+			'Also still waiting from earlier in this chat: 1 file.',
+			'Review them in the Claude Changes panel in VS Code.',
 		].join('\n'));
+		await run(reject((await openWithChanges(undone)).lenses));
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
 	});
 
 	test('a file with some changes accepted and some rejected is listed as partly accepted', async () => {
@@ -166,9 +168,10 @@ suite('editor integration', () => {
 		await run(reject(await changeLenses(first.doc.uri)));
 
 		assert.strictEqual(claudeStops(chat), [
-			'Claude Inline Diff: 1 file edited in this chat',
+			'Claude Inline Diff: this reply changed 1 file',
 			'✅❌ lib/partial.dart (partly accepted: 1 kept, 1 undone)',
 		].join('\n'));
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
 	});
 
 	test('a chat that only edits files outside set-up projects shows nothing', () => {
@@ -245,6 +248,8 @@ suite('editor integration', () => {
 
 	const api = () => vscode.extensions.getExtension('jaafar-shiha.claude-inline-diff')!.exports as {
 		pendingFiles(): string[]; fileDecoration(uri: vscode.Uri): vscode.FileDecoration | undefined;
+		panelModel(): { reply: { key: string; added: number; removed: number; state: string }[]; earlier: { key: string }[] };
+		panelActions: { keep(p: string): Promise<void>; undo(p: string): Promise<void>; keepAll(p: string[]): Promise<void> };
 	};
 
 	test('files waiting for review get a badge in the Explorer, which goes once they are reviewed', async () => {
@@ -316,7 +321,7 @@ suite('editor integration', () => {
 
 		const config = vscode.workspace.getConfiguration('claudeInlineDiff');
 		await config.update('explainEditsInChat', false, vscode.ConfigurationTarget.Workspace);
-		await waitFor('the hook to be told', () => (chatStarts() === undefined ? true : undefined));
+		await waitFor('the hook to be told', () => (/Right before each Edit/.test(chatStarts() ?? '') ? undefined : true));
 		await config.update('explainEditsInChat', undefined, vscode.ConfigurationTarget.Workspace);
 		await waitFor('the instruction to come back', () => chatStarts());
 	});
@@ -363,5 +368,55 @@ suite('editor integration', () => {
 		assert.ok(sentBack(tryEdit('t5', 'stuck')));
 		assert.ok(!sentBack(tryEdit('t5', 'stuck')));
 		fs.rmSync(transcript, { force: true });
+	});
+
+	test('the Claude Changes panel shows the last reply as boxes with counts, and its buttons keep or undo files', async () => {
+		const chat = 'chat-panel';
+		const older = path.join(root, 'lib', 'panel_older.dart');
+		const one = path.join(root, 'lib', 'panel_one.dart');
+		const two = path.join(root, 'lib', 'panel_two.dart');
+		fs.writeFileSync(older, 'old\n');
+		fs.writeFileSync(one, 'a\nb\n');
+		fs.writeFileSync(two, 'x\n');
+		claudeEdits(older, 'OLD\n', chat);
+		claudeStops(chat);
+		claudeEdits(one, 'a\nB\nc\n', chat);
+		claudeEdits(two, 'y\n', chat);
+		claudeStops(chat);
+
+		const model = await waitFor('the panel to show the reply', () => {
+			const m = api().panelModel();
+			return m.reply.length === 2 && m.reply.every(f => f.state === 'pending') ? m : undefined;
+		});
+		assert.deepStrictEqual(model.reply.map(f => [f.key, f.added, f.removed, f.state]).sort(),
+			[['lib/panel_one.dart', 2, 1, 'pending'], ['lib/panel_two.dart', 1, 1, 'pending']]);
+		assert.ok(model.earlier.some(f => f.key === 'lib/panel_older.dart'), 'files from earlier replies still waiting are listed too');
+
+		await api().panelActions.keep(one);
+		await api().panelActions.undo(two);
+		const after = api().panelModel();
+		assert.deepStrictEqual(after.reply.map(f => [f.key, f.state]).sort(), [['lib/panel_one.dart', 'kept'], ['lib/panel_two.dart', 'undone']]);
+		assert.strictEqual(fs.readFileSync(one, 'utf8'), 'a\nB\nc\n');
+		assert.strictEqual(fs.readFileSync(two, 'utf8'), 'x\n');
+
+		await api().panelActions.keepAll([older]);
+		assert.ok(!api().panelModel().earlier.some(f => f.key === 'lib/panel_older.dart'));
+
+		// The panel itself is registered and opens.
+		await vscode.commands.executeCommand('claudeInlineDiff.lastReply.focus');
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+	});
+
+	test('a new chat is also asked to split big changes into reviewable chunks, unless turned off', async () => {
+		const chatStarts = () => {
+			const out = execFileSync('node', [hook], { input: JSON.stringify({ hook_event_name: 'SessionStart', session_id: 'chunks', cwd: root, source: 'startup' }) }).toString();
+			return out ? JSON.parse(out).hookSpecificOutput.additionalContext as string : '';
+		};
+		assert.match(chatStarts(), /suggest splitting the work into chunks/);
+		const config = vscode.workspace.getConfiguration('claudeInlineDiff');
+		await config.update('workInChunks', false, vscode.ConfigurationTarget.Workspace);
+		await waitFor('the hook to be told', () => (/chunks/.test(chatStarts()) ? undefined : true));
+		assert.match(chatStarts(), /Right before each Edit/, 'the explain-each-change part stays');
+		await config.update('workInChunks', undefined, vscode.ConfigurationTarget.Workspace);
 	});
 });

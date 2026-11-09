@@ -2,7 +2,7 @@
   "name": "claude-inline-diff",
   "displayName": "Claude Inline Diff",
   "description": "Review Claude Code's edits inline, Cursor-style: green added lines, red removed lines, Accept/Reject per change.",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "publisher": "jaafar-shiha",
   "author": {
     "name": "Jaafar Shiha",
@@ -142,6 +142,13 @@
       "explorer": [
         {
           "id": "claudeInlineDiff.changes",
+          "name": "Claude Review Queue"
+        }
+      ],
+      "claudeInlineDiff": [
+        {
+          "type": "webview",
+          "id": "claudeInlineDiff.lastReply",
           "name": "Claude Changes"
         }
       ]
@@ -254,6 +261,16 @@
           "type": "boolean",
           "default": true,
           "markdownDescription": "Ask Claude to explain each change (what it's about to do and why) in the chat right before making it, so the chat reads as an ordered story of the edits. Applies to Claude Code chats started afterwards in projects set up for review."
+        },
+        "claudeInlineDiff.workInChunks": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Ask Claude to split big changes into small chunks you review one at a time: it proposes the chunks first, stops after each one for you to accept or reject, and links each new chunk to the earlier ones. Applies to Claude Code chats started afterwards in projects set up for review."
+        },
+        "claudeInlineDiff.revealChangesPanel": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Show the **Claude Changes** panel when a Claude reply has changed files, without taking the keyboard focus away."
         }
       }
     },
@@ -272,7 +289,16 @@
           "highContrastLight": "#8A5200"
         }
       }
-    ]
+    ],
+    "viewsContainers": {
+      "secondarySidebar": [
+        {
+          "id": "claudeInlineDiff",
+          "title": "Claude Changes",
+          "icon": "resources/changes.svg"
+        }
+      ]
+    }
   },
   "scripts": {
     "vscode:prepublish": "npm run compile",
