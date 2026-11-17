@@ -236,8 +236,8 @@
       "properties": {
         "claudeInlineDiff.autoOpenFiles": {
           "type": "boolean",
-          "default": true,
-          "description": "Open each file in an editor tab as soon as Claude starts editing it."
+          "default": false,
+          "markdownDescription": "Open each file in an editor tab as soon as Claude changes it. Off by default: you stay in the chat and open files yourself, from the chat or the **Claude Changes** panel."
         },
         "claudeInlineDiff.openIn": {
           "type": "string",

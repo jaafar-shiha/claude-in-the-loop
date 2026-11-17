@@ -30,10 +30,13 @@ const path = require('path');
 const SESSION_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
 // The nearest folder above the file that has .claude/inline-diff, or undefined.
+// Claude's own config folder (~/.claude) also has an inline-diff folder, for this hook's chat records;
+// that one doesn't make the home folder a project.
 function findProjectRoot(file) {
+	const configDir = path.resolve(claudeDir());
 	let dir = path.dirname(file);
 	for (;;) {
-		if (fs.existsSync(path.join(dir, '.claude', 'inline-diff'))) {
+		if (fs.existsSync(path.join(dir, '.claude', 'inline-diff')) && path.resolve(dir, '.claude') !== configDir) {
 			return dir;
 		}
 		const parent = path.dirname(dir);

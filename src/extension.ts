@@ -328,7 +328,7 @@ class Controller implements vscode.CodeLensProvider, vscode.TreeDataProvider<Ent
 	}
 
 	private async autoOpen(files: string[]): Promise<void> {
-		const autoOpen = vscode.workspace.getConfiguration('claudeInlineDiff').get<boolean>('autoOpenFiles', true);
+		const autoOpen = vscode.workspace.getConfiguration('claudeInlineDiff').get<boolean>('autoOpenFiles', false);
 		for (const absPath of files) {
 			// A new file doesn't exist until Claude's Write runs; it's retried on the next refresh.
 			if (!fs.existsSync(absPath)) {

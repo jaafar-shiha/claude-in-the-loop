@@ -182,7 +182,28 @@ suite('editor integration', () => {
 		assert.strictEqual(claudeStops('chat-outside'), undefined);
 	});
 
-	test('a file Claude edits opens in the inline diff view, which gives way to the normal editor once reviewed', async () => {
+	const withAutoOpen = async (body: () => Promise<void>) => {
+		const config = vscode.workspace.getConfiguration('claudeInlineDiff');
+		await config.update('autoOpenFiles', true, vscode.ConfigurationTarget.Workspace);
+		try {
+			await body();
+		} finally {
+			await config.update('autoOpenFiles', undefined, vscode.ConfigurationTarget.Workspace);
+		}
+	};
+
+	test('by default, files Claude edits are not opened: the user stays in the chat', async () => {
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+		const file = path.join(root, 'lib', 'stay_closed.dart');
+		fs.writeFileSync(file, 'int a = 1;\n');
+		claudeEdits(file, 'int a = 2;\n');
+		await waitFor('the change to be noticed', () => (api().pendingFiles().includes(file) ? true : undefined));
+		await new Promise(r => setTimeout(r, 600));
+		assert.strictEqual(vscode.window.tabGroups.all.flatMap(g => g.tabs).length, 0, 'no tab was opened');
+		await api().panelActions.keep(file);
+	});
+
+	test('with auto-open on, a file Claude edits opens in the inline diff view, which gives way to the normal editor once reviewed', () => withAutoOpen(async () => {
 		assert.strictEqual(vscode.workspace.getConfiguration('diffEditor').get('renderSideBySide'), false);
 		assert.strictEqual(vscode.workspace.getConfiguration('diffEditor').get('codeLens'), true);
 
@@ -208,14 +229,14 @@ suite('editor integration', () => {
 		assert.ok(vscode.window.tabGroups.all.flatMap(g => g.tabs).some(t =>
 			t.input instanceof vscode.TabInputText && t.input.uri.fsPath === file), 'the file is open in a normal editor');
 		assert.ok(fs.readFileSync(file, 'utf8').includes('DraggableScrollableSheet'));
-	});
+	}));
 
 	const diffTabOf = (file: string) => vscode.window.tabGroups.all.flatMap(g => g.tabs).find(t =>
 		t.input instanceof vscode.TabInputTextDiff && t.input.modified.fsPath === file);
 	const plainTabOf = (file: string) => vscode.window.tabGroups.all.flatMap(g => g.tabs).find(t =>
 		t.input instanceof vscode.TabInputText && t.input.uri.fsPath === file);
 
-	test('the diff view opens even though the hook runs before Claude writes the file (real timing)', async () => {
+	test('with auto-open on, the diff view opens even though the hook runs before Claude writes the file (real timing)', () => withAutoOpen(async () => {
 		const file = path.join(root, 'lib', 'timing.dart');
 		fs.writeFileSync(file, 'Text("old");\n');
 		execFileSync('node', [hook], {
@@ -229,7 +250,7 @@ suite('editor integration', () => {
 		await waitFor('the diff view', () => diffTabOf(file));
 		assert.strictEqual(plainTabOf(file), undefined);
 		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
-	});
+	}));
 
 	test('a file already open in a normal tab switches to the diff view when Claude changes it', async () => {
 		const file = path.join(root, 'lib', 'open_already.dart');
@@ -418,5 +439,22 @@ suite('editor integration', () => {
 		await waitFor('the hook to be told', () => (/chunks/.test(chatStarts()) ? undefined : true));
 		assert.match(chatStarts(), /Right before each Edit/, 'the explain-each-change part stays');
 		await config.update('workInChunks', undefined, vscode.ConfigurationTarget.Workspace);
+	});
+
+	test("Claude's own config folder (~/.claude) doesn't make the home folder a project", () => {
+		const home = fs.mkdtempSync(path.join(os.tmpdir(), 'home-'));
+		const config = path.join(home, '.claude');
+		fs.mkdirSync(path.join(config, 'inline-diff', 'sessions'), { recursive: true }); // the hook's chat records
+		fs.mkdirSync(path.join(home, 'notes'));
+		const file = path.join(home, 'notes', 'todo.md');
+		fs.writeFileSync(file, 'a\n');
+		const hookIn = (event: object) => execFileSync('node', [hook], {
+			input: JSON.stringify(event), env: { ...process.env, CLAUDE_CONFIG_DIR: config },
+		}).toString();
+
+		assert.strictEqual(hookIn({ hook_event_name: 'SessionStart', session_id: 'home', cwd: home }), '', 'no instructions for a chat in the home folder');
+		hookIn({ hook_event_name: 'PreToolUse', session_id: 'home', cwd: home, tool_name: 'Edit', tool_input: { file_path: file } });
+		assert.ok(!fs.existsSync(path.join(config, 'inline-diff', 'manifest.json')), 'files in the home folder are not tracked');
+		fs.rmSync(home, { recursive: true, force: true });
 	});
 });

@@ -7,7 +7,7 @@
 
 **Cursor-style inline review for [Claude Code](https://claude.com/claude-code) edits in VS Code.**
 
-When Claude edits your code, the file opens with every change marked: removed lines in red, added lines in green, and **Accept** / **Reject** buttons on each change. You review and keep editing the real file, without approving changes one by one in the chat panel.
+When Claude edits your code, every change is marked in the file: removed lines in red, added lines in green, and **Accept** / **Reject** buttons on each change. You review and keep editing the real file, without approving changes one by one in the chat panel.
 
 The extension works with every Claude Code session on your machine: the VS Code extension, the terminal CLI and the Claude desktop app.
 
@@ -105,7 +105,7 @@ Then install the generated `claude-inline-diff-<version>.vsix` as above.
 
 1. Open a project in VS Code. When asked *"Show Claude's edits … as inline diffs?"*, click **Set Up**. You can also run **Claude Diff: Set Up for This Workspace** from the Command Palette.
 2. Start a **new** Claude Code session. Sessions that were already running don't pick up new hooks.
-3. Ask Claude to change something. The file opens in the red/green view, ready for review.
+3. Ask Claude to change something. The changed files appear in the **Claude Changes** panel; click one to review it in the red/green view.
 
 Setup does three things:
 - It registers the hook once in `~/.claude/settings.json`, for `SessionStart` (chat start), `PreToolUse` (file edits) and `Stop` (end of reply), so every Claude Code client uses it.
@@ -129,7 +129,7 @@ Shortcuts are active only while the focused file has pending changes.
 
 | Setting                          | Default | Description                                                   |
 | -------------------------------- | ------- | ------------------------------------------------------------- |
-| `claudeInlineDiff.autoOpenFiles` | `true`  | Open each file in an editor tab as soon as Claude edits it.   |
+| `claudeInlineDiff.autoOpenFiles` | `false` | Open each file in an editor tab as soon as Claude changes it. Off by default, so you stay in the chat. |
 | `claudeInlineDiff.openIn`        | `diff`  | `diff`: the red/green inline diff view. `editor`: the normal editor with green highlights and red hover hints. |
 | `claudeInlineDiff.revealChangesPanel` | `true` | Show the Claude Changes panel when a reply has changed files, without taking the keyboard focus. |
 | `claudeInlineDiff.workInChunks` | `true` | Ask Claude to split big changes into chunks you review one at a time. Applies to chats started afterwards. |
@@ -182,7 +182,6 @@ npm test
 
 ## Limitations
 
-- Full red removed lines need the diff view. If you open a changed file from the Explorer, it opens in the normal editor, where removed code is a one-line red hint. Click **Diff View** to switch.
 - Only changes made through Claude's file-editing tools are tracked. Changes made through shell commands (for example `sed` or `rm`) are not.
 - The end-of-reply list reflects the moment Claude finishes. Files edited in that reply are always ⏳ at first; once you review them, the next reply shows them as ✅ or ❌.
 - Edits you make yourself to a file under review appear as part of the pending changes until you accept or reject them.

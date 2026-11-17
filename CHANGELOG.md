@@ -12,6 +12,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 - The end-of-reply list in the chat shows only the files that reply changed, with their counts, plus one line for files from earlier still waiting. Replies that changed nothing show no list.
 - The Explorer list is now called **Claude Review Queue**, to tell it apart from the new panel.
+- Files Claude changes are no longer opened automatically, so you stay in the chat; open them from the chat or the Claude Changes panel. Turn `claudeInlineDiff.autoOpenFiles` on for the old behaviour.
+
+### Fixed
+- The hook keeps its chat records in `~/.claude/inline-diff`, which made the whole home folder look like a project set up for review. Every Claude chat in the home folder got the plugin's instructions, and files outside real projects were tracked. Claude's own config folder no longer counts.
 
 ## [0.9.0] - 2026-11-09
 

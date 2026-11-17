@@ -205,7 +205,8 @@ export function writeHookSettings(settings: { explainEdits: boolean; workInChunk
 }
 
 export function isProjectSetUp(root: string): boolean {
-	return fs.existsSync(stateDir(root));
+	// ~/.claude/inline-diff holds the hook's chat records; it doesn't make the home folder a project.
+	return fs.existsSync(stateDir(root)) && path.resolve(root, '.claude') !== path.resolve(claudeDir());
 }
 
 function isGlobalHookInstalled(): boolean {
