@@ -218,6 +218,7 @@ class Controller implements vscode.CodeLensProvider, vscode.TreeDataProvider<Ent
 			writeHookSettings({
 				explainEdits: config.get<boolean>('explainEditsInChat', true),
 				workInChunks: config.get<boolean>('workInChunks', true),
+				learningMode: config.get<boolean>('learningMode', true),
 			});
 		} catch {
 			// The hook falls back to its defaults.
@@ -876,7 +877,7 @@ export function activate(context: vscode.ExtensionContext) {
 			if (e.affectsConfiguration('claudeInlineDiff.blockCommitsWithPendingChanges')) {
 				controller.syncCommitGuards();
 			}
-			if (e.affectsConfiguration('claudeInlineDiff.explainEditsInChat') || e.affectsConfiguration('claudeInlineDiff.workInChunks')) {
+			if (['explainEditsInChat', 'workInChunks', 'learningMode'].some(key => e.affectsConfiguration(`claudeInlineDiff.${key}`))) {
 				controller.syncHookSettings();
 			}
 		}),

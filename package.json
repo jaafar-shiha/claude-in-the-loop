@@ -271,6 +271,11 @@
           "type": "boolean",
           "default": true,
           "markdownDescription": "Show the **Claude Changes** panel when a Claude reply has changed files, without taking the keyboard focus away."
+        },
+        "claudeInlineDiff.learningMode": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Start each Claude chat in **learning mode**: at real design decisions Claude asks what you'd choose and assesses your answer, and after a feature it asks 1-2 questions about the code. Off, Claude does the whole task without waiting and only reports at the end. Switch it in any chat by writing \"learning mode off\" or \"learning mode on\"."
         }
       }
     },

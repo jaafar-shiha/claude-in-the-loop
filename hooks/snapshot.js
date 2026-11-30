@@ -8,8 +8,11 @@
 //                                      with their review status (accepted, rejected, still pending).
 //   SessionStart                       in a project set up for review, asks Claude to explain each
 //                                      change (what and why) right before making it, so the chat
-//                                      reads as an ordered story of the edits, and to split big
-//                                      changes into chunks the user reviews one at a time.
+//                                      reads as an ordered story of the edits, to split big changes
+//                                      into chunks the user reviews one at a time, and describes
+//                                      learning mode.
+//   UserPromptSubmit                   tells Claude whether learning mode is on in this chat; the user
+//                                      switches it by writing "learning mode off" / "learning mode on".
 //
 // Run as `node snapshot.js --pending <project>` (from the git pre-commit hook the extension installs),
 // it stops a commit that includes files with Claude changes nobody has reviewed yet.
@@ -420,7 +423,22 @@ const WORK_IN_CHUNKS = `Claude Inline Diff: the user accepts or rejects every ch
 3. Implement only the current chunk. Then stop: say what changed, where and why, and ask the user to review it and accept or reject the changes in VS Code before going on.
 4. Start the next chunk only once the user confirms. Open it by reminding them what the earlier chunks added (name the functions, classes or files you'll now use) and how this chunk connects to them, e.g. "In chunk 1 we added \`CheckoutAdsRequest.fromAttribution\`; now we call it from the cart provider."
 5. After the last chunk, briefly explain how the pieces work together.
-Small changes (a fix, a few lines, one focused edit) don't need chunks.`;
+Small changes (a fix, a few lines, one focused edit) don't need chunks.
+This is for when learning mode is ON. With learning mode OFF, don't stop or wait for the user: do all the work in one go, then give the report.`;
+
+const LEARNING_MODE = `Claude Inline Diff, learning mode. The user is an intermediate Flutter developer growing toward senior: they've read about clean code, SOLID and design patterns but haven't practised them much. Each message you get says whether learning mode is ON or OFF in this chat; the user switches it by writing "learning mode off" or "learning mode on".
+
+In both modes, after a feature or a chunk, report like a teammate to their team lead (skip this for tiny fixes, keep it short):
+- what changed and where, the decisions you made, and the alternatives you rejected;
+- name a principle or pattern (SOLID, DRY, a design pattern, a Flutter or Riverpod idiom, ...) only when it actually drove a decision, with one sentence on why it fits here, using this project's own code as the example;
+- point out the trade-offs when there are any.
+
+When learning mode is ON:
+- At a real design decision (an interface or a concrete class, where some logic belongs, how to model a state, how to shape a function or its parameters), stop before deciding and ask the user what they would do: one short question with 2-3 concrete options plus "or your own idea" (use your question tool if you have one), then wait. Don't reveal your own preference first. Only real decisions, at most one or two per chunk; never naming, formatting or obvious choices.
+- Assess the answer honestly: if it's good, say why; if it would lead to messy or fragile code, say why, kindly and concretely; if several answers are valid, say so and explain the trade-off. Then go on with the best option (the user's, if it's sound).
+- After a feature or a chunk (not small fixes), end with 1-2 short questions about the code you just wrote, e.g. "Why does the notifier take the repository in its constructor instead of creating it?" The user may answer or skip; if they answer, assess it briefly.
+
+When learning mode is OFF: don't ask questions or wait for the user. Make the decisions yourself, do the whole task, and give the report at the end.`;
 
 // The user's choices from the VS Code settings, written by the extension.
 function hookSettings() {
@@ -439,10 +457,39 @@ function sessionStart(cwd) {
 	const context = [
 		settings.explainEdits !== false ? EXPLAIN_EDITS : undefined,
 		settings.workInChunks !== false ? WORK_IN_CHUNKS : undefined,
+		LEARNING_MODE,
 	].filter(Boolean);
 	return context.length > 0
 		? { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: context.join('\n\n') } }
 		: undefined;
+}
+
+// ---- UserPromptSubmit ----
+
+const LEARNING_OFF = /\blearning[\s-]*mode\W{0,3}(?:is\s+|to\s+)?(?:off|false|disabled?)\b|\b(?:disable|turn\s+off|switch\s+off|stop|deactivate|no)\s+(?:the\s+)?learning[\s-]*mode\b/i;
+const LEARNING_ON = /\blearning[\s-]*mode\W{0,3}(?:is\s+|to\s+)?(?:on|true|enabled?)\b|\b(?:enable|turn\s+on|switch\s+on|start|activate)\s+(?:the\s+)?learning[\s-]*mode\b/i;
+
+// Remembers the learning mode the user asked for in this chat, and reminds Claude of it with every message.
+function promptSubmit(cwd, sessionId, prompt) {
+	if (!cwd || !findProjectRoot(path.join(cwd, '_'))) {
+		return undefined;
+	}
+	const sessionFile = sessionId ? sessionPath(sessionId) : undefined;
+	const session = sessionFile ? readJson(sessionFile) : {};
+	const text = typeof prompt === 'string' ? prompt : '';
+	const asked = LEARNING_OFF.test(text) ? false : LEARNING_ON.test(text) ? true : undefined;
+	if (asked !== undefined && sessionFile) {
+		session.learning = asked;
+		writeJson(sessionFile, session);
+	}
+	const on = session.learning ?? hookSettings().learningMode !== false;
+	const note = asked === undefined ? '' : ` The user just switched it ${on ? 'on' : 'off'} with this message; confirm that in one short line.`;
+	return {
+		hookSpecificOutput: {
+			hookEventName: 'UserPromptSubmit',
+			additionalContext: `Claude Inline Diff: learning mode is ${on ? 'ON' : 'OFF'} in this chat.${note}`,
+		},
+	};
 }
 
 // ---- git pre-commit ----
@@ -499,6 +546,11 @@ process.stdin.on('end', () => {
 		const sessionId = typeof event.session_id === 'string' ? event.session_id : undefined;
 		if (event.hook_event_name === 'SessionStart') {
 			const output = sessionStart(typeof event.cwd === 'string' ? event.cwd : undefined);
+			if (output) {
+				process.stdout.write(JSON.stringify(output));
+			}
+		} else if (event.hook_event_name === 'UserPromptSubmit') {
+			const output = promptSubmit(typeof event.cwd === 'string' ? event.cwd : undefined, sessionId, event.prompt);
 			if (output) {
 				process.stdout.write(JSON.stringify(output));
 			}

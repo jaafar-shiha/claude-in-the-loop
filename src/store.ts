@@ -196,7 +196,7 @@ function writeJson(file: string, value: unknown): void {
 }
 
 // Settings the hook reads outside VS Code (~/.claude/inline-diff/settings.json).
-export function writeHookSettings(settings: { explainEdits: boolean; workInChunks: boolean }): void {
+export function writeHookSettings(settings: { explainEdits: boolean; workInChunks: boolean; learningMode: boolean }): void {
 	const file = path.join(claudeDir(), 'inline-diff', 'settings.json');
 	const current = readJson(file);
 	if (Object.entries(settings).some(([key, value]) => current[key] !== value)) {
@@ -240,6 +240,7 @@ function installGlobalHook(bundledScript: string): void {
 		['PreToolUse', { matcher: 'Edit|Write|MultiEdit', hooks: [command] }],
 		['Stop', { hooks: [command] }],
 		['SessionStart', { hooks: [command] }],
+		['UserPromptSubmit', { hooks: [command] }],
 	] as const) {
 		settings.hooks[event] ??= [];
 		if (!JSON.stringify(settings.hooks[event]).includes(HOOK_FILE)) {

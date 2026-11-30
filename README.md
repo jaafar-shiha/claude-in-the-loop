@@ -34,6 +34,7 @@ The extension works with every Claude Code session on your machine: the VS Code 
   Review them in the Claude Changes panel in VS Code.
   ```
   (Claude Code shows hook messages as plain text, so the clickable version is the panel.)
+- **Learning mode.** Claude works with you like a senior colleague: it reports its decisions like a teammate to their team lead, names the principle or pattern behind a decision when there is one, asks what you'd choose at real design decisions and assesses your answer, and ends a feature with 1-2 questions about the code. Write "learning mode off" in a message when you just want the task done without questions, and "learning mode on" to switch back.
 - **Work in chunks.** For big changes, Claude proposes splitting the work into small chunks, stops after each one so you can review it, and reminds you how each new chunk builds on the earlier ones.
 - **Nothing slips through.** Several safety nets make sure no change is left unreviewed:
   - a ✦ badge and an orange color on pending files in the Explorer, their folders and their tabs;
@@ -71,7 +72,7 @@ flowchart LR
    - **Accepting** a hunk folds it into the snapshot, so that hunk becomes the new baseline.
    - **Rejecting** a hunk writes the original lines back into the file.
    - When the snapshot and the file match again, the file leaves the review queue.
-4. **Explain.** When a chat starts in a set-up project, the hook (`SessionStart`) asks Claude to explain each change right before making it, and to split big changes into chunks. Before every edit, the hook reads the chat transcript:
+4. **Explain.** When a chat starts in a set-up project, the hook (`SessionStart`) asks Claude to explain each change right before making it, to split big changes into chunks, and how to behave in learning mode. With every message (`UserPromptSubmit`) it tells Claude whether learning mode is on in that chat, remembering "learning mode off/on" from the user's messages. Before every edit, the hook reads the chat transcript:
    - If Claude explained in its reply, the edit goes ahead.
    - If Claude explained only in its thinking, which the chat hides, the hook shows that explanation in the chat as a note.
    - If there's no explanation, the edit is sent back to Claude to explain first. This happens at most twice in a row, so Claude never gets stuck.
@@ -108,7 +109,7 @@ Then install the generated `claude-inline-diff-<version>.vsix` as above.
 3. Ask Claude to change something. The changed files appear in the **Claude Changes** panel; click one to review it in the red/green view.
 
 Setup does three things:
-- It registers the hook once in `~/.claude/settings.json`, for `SessionStart` (chat start), `PreToolUse` (file edits) and `Stop` (end of reply), so every Claude Code client uses it.
+- It registers the hook once in `~/.claude/settings.json`, for `SessionStart` (chat start), `UserPromptSubmit` (each message), `PreToolUse` (file edits) and `Stop` (end of reply), so every Claude Code client uses it.
 - It creates `.claude/inline-diff/` in the project. Only projects with this folder are tracked.
 - If the project is a git repository, it adds the commit guard to `.git/hooks/pre-commit`, between marked lines, keeping any hook already there. Repositories whose hooks are managed elsewhere (`core.hooksPath`, as husky does) are left alone.
 
@@ -132,6 +133,7 @@ Shortcuts are active only while the focused file has pending changes.
 | `claudeInlineDiff.autoOpenFiles` | `false` | Open each file in an editor tab as soon as Claude changes it. Off by default, so you stay in the chat. |
 | `claudeInlineDiff.openIn`        | `diff`  | `diff`: the red/green inline diff view. `editor`: the normal editor with green highlights and red hover hints. |
 | `claudeInlineDiff.revealChangesPanel` | `true` | Show the Claude Changes panel when a reply has changed files, without taking the keyboard focus. |
+| `claudeInlineDiff.learningMode` | `true` | Start chats in learning mode. Switch it in any chat by writing "learning mode off" or "learning mode on". |
 | `claudeInlineDiff.workInChunks` | `true` | Ask Claude to split big changes into chunks you review one at a time. Applies to chats started afterwards. |
 | `claudeInlineDiff.explainEditsInChat` | `true` | Ask Claude to explain each change, what and why, in the chat right before making it. Applies to chats started afterwards. |
 | `claudeInlineDiff.blockCommitsWithPendingChanges` | `true` | Stop `git commit` while a staged file has unreviewed Claude changes. Turning it off removes the extension's lines from `.git/hooks/pre-commit`. |

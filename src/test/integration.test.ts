@@ -457,4 +457,28 @@ suite('editor integration', () => {
 		assert.ok(!fs.existsSync(path.join(config, 'inline-diff', 'manifest.json')), 'files in the home folder are not tracked');
 		fs.rmSync(home, { recursive: true, force: true });
 	});
+
+	test('learning mode is on by default; the user switches it per chat with "learning mode off/on"', async () => {
+		const chatStarts = () => JSON.parse(execFileSync('node', [hook], {
+			input: JSON.stringify({ hook_event_name: 'SessionStart', session_id: 'learn', cwd: root, source: 'startup' }),
+		}).toString()).hookSpecificOutput.additionalContext as string;
+		const say = (prompt: string, sessionId = 'learn') => JSON.parse(execFileSync('node', [hook], {
+			input: JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: sessionId, cwd: root, prompt }),
+		}).toString()).hookSpecificOutput.additionalContext as string;
+
+		assert.match(chatStarts(), /When learning mode is ON:[\s\S]*ask the user what they would do/);
+		assert.match(say('Add the checkout attribution'), /learning mode is ON in this chat\.$/);
+		assert.match(say('learning mode off, I have to go'), /learning mode is OFF in this chat\. The user just switched it off/);
+		assert.match(say('Now add the UI part'), /learning mode is OFF in this chat\.$/, 'it stays off for the rest of the chat');
+		assert.match(say('Turn on learning mode please'), /learning mode is ON/);
+		assert.match(say('Hello', 'another-chat'), /learning mode is ON/, 'other chats are not affected');
+
+		// The setting chooses how new chats start.
+		const config = vscode.workspace.getConfiguration('claudeInlineDiff');
+		await config.update('learningMode', false, vscode.ConfigurationTarget.Workspace);
+		await waitFor('the hook to be told', () => (/OFF/.test(say('Hi', 'third-chat')) ? true : undefined));
+		await config.update('learningMode', undefined, vscode.ConfigurationTarget.Workspace);
+		const settings = JSON.parse(fs.readFileSync(path.join(process.env.CLAUDE_CONFIG_DIR!, 'settings.json'), 'utf8'));
+		assert.ok(JSON.stringify(settings.hooks.UserPromptSubmit ?? []).includes('claude-inline-diff-snapshot.js'), 'the hook runs on every message');
+	});
 });

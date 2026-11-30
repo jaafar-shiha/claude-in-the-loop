@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Claude Changes panel**, in the right-hand sidebar: Cursor-style boxes for the files Claude's last reply changed, with `+added −removed` counts. Click a file to open it in the red/green view; ✕ / ✓ undo or keep a file; **Undo All**, **Keep All** and **Review** act on the whole reply. Files from earlier replies that still wait for review are listed below. The panel shows itself when a reply changes files, without taking the keyboard focus (setting `claudeInlineDiff.revealChangesPanel`).
 - **Work in chunks.** In projects set up for review, Claude is asked to split big changes into small chunks: it proposes the chunks first, stops after each one so you can accept or reject it, and links each new chunk to the earlier ones. Turn it off with `claudeInlineDiff.workInChunks`.
 
+- **Learning mode** (on by default). Claude reports like a teammate to their team lead: what changed, the decisions and the rejected alternatives, and the principle or pattern behind a decision when there is one. At real design decisions it first asks what you'd choose (2-3 options), then assesses your answer honestly; after a feature it asks 1-2 short questions about the code. Write "learning mode off" in any message to have Claude do the whole task without asking or waiting, and "learning mode on" to switch back. The setting `claudeInlineDiff.learningMode` chooses how new chats start.
+
 ### Changed
 - The end-of-reply list in the chat shows only the files that reply changed, with their counts, plus one line for files from earlier still waiting. Replies that changed nothing show no list.
 - The Explorer list is now called **Claude Review Queue**, to tell it apart from the new panel.
