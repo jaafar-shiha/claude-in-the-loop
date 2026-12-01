@@ -1,53 +1,76 @@
-# Claude Inline Diff
+# Claude in the Loop
 
-[![CI](https://github.com/jaafar-shiha/claude-inline-diff/actions/workflows/ci.yml/badge.svg)](https://github.com/jaafar-shiha/claude-inline-diff/actions/workflows/ci.yml)
+[![CI](https://github.com/jaafar-shiha/claude-in-the-loop/actions/workflows/ci.yml/badge.svg)](https://github.com/jaafar-shiha/claude-in-the-loop/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![VS Code](https://img.shields.io/badge/VS%20Code-%E2%89%A51.144-007ACC?logo=visualstudiocode)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
 
-**Cursor-style inline review for [Claude Code](https://claude.com/claude-code) edits in VS Code.**
+**Keep the engineer in the loop when [Claude Code](https://claude.com/claude-code) writes your code.**
 
-When Claude edits your code, every change is marked in the file: removed lines in red, added lines in green, and **Accept** / **Reject** buttons on each change. You review and keep editing the real file, without approving changes one by one in the chat panel.
+AI agents can change dozens of files in a minute. The risk isn't that the code is bad. The risk is that it ends up in your codebase without anyone really reading it, deciding on it or understanding it. Then you own code you didn't design, and you find out what changed when something breaks.
 
-The extension works with every Claude Code session on your machine: the VS Code extension, the terminal CLI and the Claude desktop app.
+Claude in the Loop is a VS Code extension built on one idea: **Claude does the typing, you stay the engineer.** You see every change Claude makes, you know why it made it, you take part in the design decisions, and nothing reaches a commit until you've reviewed it.
 
----
+## Why it exists
 
-## Features
+| Without it | With it |
+| --- | --- |
+| Claude edits files, and you skim a chat log to guess what changed. | Every change shows in the file itself: removed lines in red, added lines in green. |
+| You see *what* changed, but not *why*. | Claude explains each change in the chat right before making it, so the chat reads like a story of the work. |
+| Claude makes the design calls on its own. | At real design decisions, Claude asks what you'd choose, with options, and tells you honestly what your choice leads to. |
+| A big feature lands as one huge diff. | Big changes come in small chunks you review one at a time. |
+| Unreviewed code slips into a commit. | `git commit` stops while a staged file still has unreviewed Claude changes. |
+| You ship code you couldn't explain in a code review. | Claude reports like a teammate to their team lead: changes, decisions, rejected alternatives and trade-offs. |
+
+## How it keeps you in the loop
+
+### 1. Aware: see every change
 
 - **Red/green inline view.** Changed files open in VS Code's inline diff view. Removed lines appear in red with their old line numbers, and added lines in green. The right-hand side is your real, editable file. Once every change is handled, the view switches back to the normal editor.
-- **Normal-editor mode.** You can also review in a plain editor. Added lines get a green background, and removed lines show as a red struck-through hint with the full code on hover.
-- **Per-change review.** `✓ Accept` / `✗ Reject` buttons sit directly above each changed block. Accept keeps Claude's version; Reject restores your original lines in place.
-- **File-level actions.** **Accept All**, **Reject All** and **Diff View** at the top of every changed file.
-- **The chat tells the story.** Right before each edit, Claude says in the chat what it's about to change and why, including what any new variable or function is for. When reviewing, you can read the chat top to bottom and match each change to its reason.
-  ```
-  ✎ lib/cart.dart: I'm storing the last request actually sent (as JSON) instead of just the cart ID,
-    so a changed attribution triggers a new send.
-  ```
-- **Claude Changes panel.** A Cursor-style panel in the right-hand sidebar shows the files Claude's last reply changed as boxes with `+added −removed` counts. Click one to open it in the red/green view; ✕ / ✓ undo or keep it; **Undo All**, **Keep All** and **Review** act on the whole reply. Files from earlier replies that still wait for review are listed underneath. The panel shows itself when a reply changes files.
-- **End-of-reply list.** When Claude finishes a reply, the chat also lists the files that reply changed:
+- **Claude Changes panel.** A Cursor-style panel in the right-hand sidebar shows the files Claude's last reply changed as boxes with `+added −removed` counts. Click one to open it in the red/green view; ✕ / ✓ undo or keep it; **Undo All**, **Keep All** and **Review** act on the whole reply. Files from earlier replies that still wait for review are listed underneath.
+- **End-of-reply list.** When Claude finishes a reply, the chat lists the files that reply changed:
   ```
   Claude Inline Diff: this reply changed 2 files
   ⏳ lib/home_screen.dart  +12 −3
   ⏳ lib/api_client.dart  +40, new file
   Also still waiting from earlier in this chat: 1 file.
-  Review them in the Claude Changes panel in VS Code.
   ```
-  (Claude Code shows hook messages as plain text, so the clickable version is the panel.)
-- **Learning mode.** Claude works with you like a senior colleague: it reports its decisions like a teammate to their team lead, names the principle or pattern behind a decision when there is one, asks what you'd choose at real design decisions and assesses your answer, and ends a feature with 1-2 questions about the code. Write "learning mode off" in a message when you just want the task done without questions, and "learning mode on" to switch back.
-- **Work in chunks.** For big changes, Claude proposes splitting the work into small chunks, stops after each one so you can review it, and reminds you how each new chunk builds on the earlier ones.
-- **Nothing slips through.** Several safety nets make sure no change is left unreviewed:
-  - a ✦ badge and an orange color on pending files in the Explorer, their folders and their tabs;
-  - an orange "N files to review" counter in the status bar, and a **Claude Review Queue** list in the Explorer;
-  - a reminder when VS Code opens with reviews left over from last time;
-  - a **commit guard**: `git commit` stops while a file you're committing still has unreviewed Claude changes.
-    ```
-    Claude Inline Diff: commit stopped. 1 staged file has Claude changes you haven't reviewed:
-      lib/home_screen.dart
-    Accept or reject them in VS Code, then commit again. To commit anyway: git commit --no-verify
-    ```
+- **Normal-editor mode.** If you prefer, review in a plain editor: added lines get a green background, and removed lines show as a red struck-through hint with the full code on hover.
+
+### 2. Informed: know why each change was made
+
+- **The chat tells the story.** Right before each edit, Claude says in the chat what it's about to change and why, including what any new variable or function is for. When reviewing, you can read the chat top to bottom and match each change to its reason.
+  ```
+  ✎ lib/cart.dart: I'm storing the last request actually sent (as JSON) instead of just the cart ID,
+    so a changed attribution triggers a new send.
+  ```
+  This isn't just a polite request to Claude: the extension checks for the explanation before every edit and sends the edit back if it's missing.
+- **Team-lead reports.** After a feature or chunk, Claude reports what changed, the decisions it made, the alternatives it rejected and why, and the trade-offs. It names a principle or design pattern only when one actually drove a decision.
+
+### 3. Involved: take part in the decisions
+
+- **Learning mode** (on by default). At real design decisions, Claude stops and asks what you'd do, with 2–3 options and room for your own idea, without revealing its preference. It then assesses your answer honestly, explains the trade-offs, and goes ahead with the best option. After a feature, it asks 1–2 questions about the code so the design sticks.
+- **Work in chunks.** For big changes, Claude proposes splitting the work into small chunks, stops after each one for your review, and explains how each chunk builds on the earlier ones.
+- **Your call, per change.** `✓ Accept` / `✗ Reject` buttons sit above each changed block, and **Accept All** / **Reject All** at the top of each file. Rejecting restores your original lines in place.
+- Write **"learning mode off"** in a message when you just want a task done without questions; Claude does it in one go and reports at the end. **"learning mode on"** switches back.
+
+### 4. Accountable: nothing ships unreviewed
+
+- a ✦ badge and an orange color on pending files in the Explorer, their folders and their tabs;
+- an orange "N files to review" counter in the status bar, and a **Claude Review Queue** list in the Explorer;
+- a reminder when VS Code opens with reviews left over from last time;
+- a **commit guard**: `git commit` stops while a file you're committing still has unreviewed Claude changes.
+  ```
+  Claude Inline Diff: commit stopped. 1 staged file has Claude changes you haven't reviewed:
+    lib/home_screen.dart
+  Accept or reject them in VS Code, then commit again. To commit anyway: git commit --no-verify
+  ```
+
+### Built to stay out of the way
+
+- **Works with every Claude Code client**: the VS Code extension, the terminal CLI and the Claude desktop app.
 - **Keyboard-first.** Accept or reject the change under the cursor without touching the mouse.
-- **Safe by design.** Rejecting a file that Claude created moves it to the trash rather than deleting it permanently, and destructive bulk actions ask for confirmation.
+- **Safe by design.** Rejecting a file that Claude created moves it to the trash rather than deleting it permanently, and destructive bulk actions ask for confirmation. The hook never blocks Claude because of its own errors.
 
 ## How it works
 
@@ -87,17 +110,17 @@ The two sides share no process. They talk only through files in `<project>/.clau
 
 ### From a release
 
-1. Download the latest `.vsix` from [Releases](https://github.com/jaafar-shiha/claude-inline-diff/releases).
+1. Download the latest `.vsix` from [Releases](https://github.com/jaafar-shiha/claude-in-the-loop/releases).
 2. In VS Code, open the Command Palette and run **Extensions: Install from VSIX…**.
 
 ### From source
 
 ```bash
-git clone https://github.com/jaafar-shiha/claude-inline-diff.git
+git clone https://github.com/jaafar-shiha/claude-in-the-loop.git
 ```
 
 ```bash
-cd claude-inline-diff && npm install && npm run package
+cd claude-in-the-loop && npm install && npm run package
 ```
 
 Then install the generated `claude-inline-diff-<version>.vsix` as above.

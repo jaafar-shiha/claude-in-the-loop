@@ -94,9 +94,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 - First version: a `PreToolUse` hook snapshots files before Claude edits them, and the extension shows added and removed lines with per-change Accept/Reject.
 
-[0.10.0]: https://github.com/jaafar-shiha/claude-inline-diff/compare/v0.9.0...v0.10.0
-[0.9.0]: https://github.com/jaafar-shiha/claude-inline-diff/compare/v0.8.0...v0.9.0
-[0.8.0]: https://github.com/jaafar-shiha/claude-inline-diff/compare/v0.7.0...v0.8.0
-[0.7.0]: https://github.com/jaafar-shiha/claude-inline-diff/compare/v0.6.0...v0.7.0
-[0.6.0]: https://github.com/jaafar-shiha/claude-inline-diff/compare/v0.5.0...v0.6.0
-[0.5.0]: https://github.com/jaafar-shiha/claude-inline-diff/releases/tag/v0.5.0
+[0.10.0]: https://github.com/jaafar-shiha/claude-in-the-loop/compare/v0.9.0...v0.10.0
+[0.9.0]: https://github.com/jaafar-shiha/claude-in-the-loop/compare/v0.8.0...v0.9.0
+[0.8.0]: https://github.com/jaafar-shiha/claude-in-the-loop/compare/v0.7.0...v0.8.0
+[0.7.0]: https://github.com/jaafar-shiha/claude-in-the-loop/compare/v0.6.0...v0.7.0
+[0.6.0]: https://github.com/jaafar-shiha/claude-in-the-loop/compare/v0.5.0...v0.6.0
+[0.5.0]: https://github.com/jaafar-shiha/claude-in-the-loop/releases/tag/v0.5.0

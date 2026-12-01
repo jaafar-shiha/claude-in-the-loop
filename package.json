@@ -1,7 +1,7 @@
 {
   "name": "claude-inline-diff",
-  "displayName": "Claude Inline Diff",
-  "description": "Review Claude Code's edits inline, Cursor-style: green added lines, red removed lines, Accept/Reject per change.",
+  "displayName": "Claude in the Loop",
+  "description": "Keep the engineer in the loop: review every Claude Code change inline, know why it was made, and take part in the design decisions.",
   "version": "0.10.0",
   "publisher": "jaafar-shiha",
   "author": {
@@ -11,12 +11,12 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/jaafar-shiha/claude-inline-diff.git"
+    "url": "https://github.com/jaafar-shiha/claude-in-the-loop.git"
   },
   "bugs": {
-    "url": "https://github.com/jaafar-shiha/claude-inline-diff/issues"
+    "url": "https://github.com/jaafar-shiha/claude-in-the-loop/issues"
   },
-  "homepage": "https://github.com/jaafar-shiha/claude-inline-diff#readme",
+  "homepage": "https://github.com/jaafar-shiha/claude-in-the-loop#readme",
   "keywords": [
     "claude",
     "claude code",
