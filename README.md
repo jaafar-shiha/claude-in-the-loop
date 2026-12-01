@@ -7,9 +7,9 @@
 
 **Keep the engineer in the loop when [Claude Code](https://claude.com/claude-code) writes your code.**
 
-AI agents can change dozens of files in a minute. The risk isn't that the code is bad. The risk is that it ends up in your codebase without anyone really reading it, deciding on it or understanding it. Then you own code you didn't design, and you find out what changed when something breaks.
-
 Claude in the Loop is a VS Code extension built on one idea: **Claude does the typing, you stay the engineer.** You see every change Claude makes, you know why it made it, you take part in the design decisions, and nothing reaches a commit until you've reviewed it.
+
+AI agents can change dozens of files in a minute. The risk isn't that the code is bad. The risk is that it ends up in your codebase without anyone really reading it, deciding on it or understanding it. Then you own code you didn't design, and you find out what changed when something breaks.
 
 ## Why it exists
 
